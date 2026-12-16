@@ -66,11 +66,11 @@ def keep_alive():
 # --- End Flask Keep Alive ---
 
 # --- Configuration ---
-TOKEN = os.environ.get('BOT_TOKEN', '9252973475:AAFVVqXt5zkjGzI9E2GzySVk0TF_AzcYKJ4')
-OWNER_ID = int(os.environ.get('OWNER_ID', '8970077719'))
-ADMIN_ID = int(os.environ.get('ADMIN_ID', '8970077719'))
-YOUR_USERNAME = os.environ.get('YOUR_USERNAME', '@LEON_KING01')
-UPDATES_CHANNEL = os.environ.get('UPDATES_CHANNEL', 'https://t.me/AG_NIKKU')
+TOKEN = os.environ.get('BOT_TOKEN', '9207083284:AAFiTFeVwhd_jU_mVBuKsLeEwyihFzhFAjE')
+OWNER_ID = int(os.environ.get('OWNER_ID', '9260949324'))
+ADMIN_ID = int(os.environ.get('ADMIN_ID', '9260949324'))
+YOUR_USERNAME = os.environ.get('@NotSoBrokens', '@NotSoBrokens)
+UPDATES_CHANNEL = os.environ.get('UPDATES_CHANNEL', 'https://t.me/leon_xGc')
 
 # Folder setup
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
