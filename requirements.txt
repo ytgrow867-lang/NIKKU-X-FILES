@@ -1,5 +1,6 @@
-
 pyrogram
 tgcrypto
+telethon
 python-telegram-bot>=20,<23
 aiosqlite>=0.19
+httpx>=0.27,<1.0
