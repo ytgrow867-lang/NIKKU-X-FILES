@@ -1,483 +1,632 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-import telebot
-import subprocess
-import os
-import zipfile
-import tempfile
-import shutil
-from telebot import types
-import time
-from datetime import datetime, timedelta
-import psutil
-import sqlite3
+"""
+SRF SELLING — Telegram Store Bot
+UI: @Vc_StoreBot jaisa (reply keyboard + inline flows)
+Stock: Telegram accounts (No Spam / Spam) + OTP auto delivery
+No SMM service.
+"""
+
+import asyncio
+import io
 import json
-import logging
-import signal
-import threading
+import os
+import random
 import re
-import sys
-import atexit
-import requests
-import hashlib
-import mimetypes
-import struct
+import string
+import threading
+import time
+import traceback
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
-# --- Flask Keep Alive ---
-from flask import Flask
-from threading import Thread
+from telegram import (
+    Update,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+    BotCommand,
+)
+from telegram.constants import ParseMode, ChatAction
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    MessageHandler,
+    CallbackQueryHandler,
+    ContextTypes,
+    filters,
+)
 
-app = Flask('')
+# ============================================================
+#                    CONFIG  (EDIT HERE)
+# ============================================================
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9008138164:AAHAjDAp64417cRwZSKahjD_HZHOqlGZ9AM")
 
-@app.route('/')
-def home():
-    return "I'am Marco File Host"
+ADMIN_IDS = [9238475810, 9238475810]
+OWNER_USERNAME = "@Ruz_X_NIKKU"
+OWNER_LINK = "https://t.me/Ruz_X_NIKKU"
 
-def run_flask():
-    port = int(os.environ.get("PORT", 8080))
-    app.run(host='0.0.0.0', port=port)
+BRAND = "𝐒𝐑𝐅 𝐒𝐄𝐋𝐋𝐈𝐍𝐆"
+BRAND_PLAIN = "SRF SELLING"
+TAGLINE = "⚡ Fast, reliable, automated purchases."
 
-def keep_alive():
-    t = Thread(target=run_flask)
-    t.daemon = True
-    t.start()
-    print("Flask Keep-Alive server started.")
-# --- End Flask Keep Alive ---
+LOG_CHANNEL_ID = int(os.environ.get("LOG_CHANNEL_ID", "-1005728556028"))
+UPDATE_CHANNEL_URL = os.environ.get("UPDATE_CHANNEL_URL", "https://t.me/workingwithpremeuim")
 
-# --- Configuration ---
-TOKEN = '9120270764:AAGTEKgVM1LmdLVx4mvjh7OBjIuXj9_W5og'
-OWNER_ID = 9238475810
-ADMIN_ID = 9238475810
-YOUR_USERNAME = '@Ruz_X_NIKKU'
-UPDATE_CHANNEL = 'https://t.me/UnbanXY'
-
-# Folder setup - using absolute paths
-BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-UPLOAD_BOTS_DIR = os.path.join(BASE_DIR, 'upload_bots')
-IROTECH_DIR = os.path.join(BASE_DIR, 'inf')
-DATABASE_PATH = os.path.join(IROTECH_DIR, 'bot_data.db')
-
-# File upload limits
-FREE_USER_LIMIT = 2
-SUBSCRIBED_USER_LIMIT = 60
-ADMIN_LIMIT = 50
-OWNER_LIMIT = float('inf')
-
-# Create necessary directories
-os.makedirs(UPLOAD_BOTS_DIR, exist_ok=True)
-os.makedirs(IROTECH_DIR, exist_ok=True)
-
-# Initialize bot
-bot = telebot.TeleBot(TOKEN)
-
-# --- Data structures ---
-bot_scripts = {}
-user_subscriptions = {}
-user_files = {}
-active_users = set()
-admin_ids = {ADMIN_ID, OWNER_ID}
-bot_locked = False
-
-# --- Malware Detection Configuration ---
-MALWARE_SIGNATURES = [
-    b'MZ',  # Windows executable
-    b'\x7fELF',  # Linux executable
-    b'\xfe\xed\xfa',  # Mach-O binary
-    b'\xce\xfa\xed\xfe',  # Mach-O binary (reverse)
-    b'PK',  # ZIP archive (could be encrypted)
-    b'Rar!',  # RAR archive
+# Force join channels (username without @)
+FORCE_CHANNELS = [
+    {"name": "SRF VOUCES", "username": "SRFVOUCES", "link": "https://t.me/Cheap_api"},
+    {"name": "Ladke Mao", "username": "ladkemeao", "link": "https://t.me/CHEAP_API_PAYOUT"},
 ]
 
-ENCRYPTED_FILE_INDICATORS = [
-    b'openssl',
-    b'encrypted',
-    b'cipher',
-    b'AES',
-    b'DES',
-    b'RSA',
-    b'GPG',
-    b'PGP',
-]
+# OTP (Telethon) — sessions banane wale API se match hona chahiye
+OTP_API_ID = int(os.environ.get("OTP_API_ID", "31848286"))
+OTP_API_HASH = os.environ.get("OTP_API_HASH", "7043911bed9e002f74316acf5464d90d")
 
-SUSPICIOUS_KEYWORDS = [
-    b'ransomware',
-    b'trojan',
-    b'virus',
-    b'malware',
-    b'backdoor',
-    b'exploit',
-    b'payload',
-    b'botnet',
-    b'keylogger',
-    b'rootkit',
-]
+BASE_DIR = Path(__file__).resolve().parent
+DATA_FILE = BASE_DIR / "store_data.json"
+SESSIONS_DIR = BASE_DIR / "otp_sessions"
+SESSIONS_DIR.mkdir(exist_ok=True)
 
-# --- Logging Setup ---
-logging.basicConfig(level=logging.INFO,
-                    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
+IST = timezone(timedelta(hours=5, minutes=30))
 
-# --- Command Button Layouts (ReplyKeyboardMarkup) ---
-COMMAND_BUTTONS_LAYOUT_USER_SPEC = [
-    ["📢 Updates Channel"],
-    ["📤 Upload File", "📂 Check Files"],
-    ["⚡ Bot Speed", "📊 Statistics"],
-    ["📤 Send Command", "📞 Contact Owner"]  # Added Send Command
-]
-ADMIN_COMMAND_BUTTONS_LAYOUT_USER_SPEC = [
-    ["📢 Updates Channel"],
-    ["📤 Upload File", "📂 Check Files"],
-    ["⚡ Bot Speed", "📊 Statistics"],
-    ["💳 Subscriptions", "📢 Broadcast"],
-    ["🔒 Lock Bot", "🟢 Running All Code"],
-    ["📤 Send Command", "👑 Admin Panel"],  # Added Send Command
-    ["📞 Contact Owner"]
-]
+DEFAULT_SETTINGS = {
+    "usdt_rate": 94.0,
+    "payee_name": "SRF SELLING",
+    "upi_id": "babita.8743@ptaxis",
+    "qr_file_id": "",
+    "support": OWNER_USERNAME,
+    "maintenance": False,
+    "min_deposit": 20,
+    "refer_reward": 5,
+    "force_channels": FORCE_CHANNELS,
+}
 
-# --- Database Setup ---
-def init_db():
-    """Initialize the database with required tables"""
-    logger.info(f"Initializing database at: {DATABASE_PATH}")
-    try:
-        conn = sqlite3.connect(DATABASE_PATH, check_same_thread=False)
-        c = conn.cursor()
-        c.execute('''CREATE TABLE IF NOT EXISTS subscriptions
-                     (user_id INTEGER PRIMARY KEY, expiry TEXT)''')
-        c.execute('''CREATE TABLE IF NOT EXISTS user_files
-                     (user_id INTEGER, file_name TEXT, file_type TEXT,
-                      PRIMARY KEY (user_id, file_name))''')
-        c.execute('''CREATE TABLE IF NOT EXISTS active_users
-                     (user_id INTEGER PRIMARY KEY)''')
-        c.execute('''CREATE TABLE IF NOT EXISTS admins
-                     (user_id INTEGER PRIMARY KEY)''')
-        c.execute('INSERT OR IGNORE INTO admins (user_id) VALUES (?)', (OWNER_ID,))
-        if ADMIN_ID != OWNER_ID:
-            c.execute('INSERT OR IGNORE INTO admins (user_id) VALUES (?)', (ADMIN_ID,))
-        conn.commit()
-        conn.close()
-        logger.info("Database initialized successfully.")
-    except Exception as e:
-        logger.error(f"❌ Database initialization error: {e}", exc_info=True)
+DEFAULT_DB = {
+    "settings": dict(DEFAULT_SETTINGS),
+    "users": {},        # uid(str) -> {name, username, balance, banned, joined_at, spent, ref_by, ref_count}
+    "accounts": {},     # acc_id -> {phone, session, twofa, category, country, year, price, added_at, sold, sold_to, sold_at}
+    "orders": [],       # {id, user_id, acc_id, phone, price, ts, status}
+    "deposits": [],     # {id, user_id, amount, utr, status, ts, file_id}
+    "redeems": {},      # code -> {amount, uses, used, created_by, ts}
+    "admins": list(ADMIN_IDS),
+    "stats": {"revenue": 0.0, "sold": 0, "deposits_total": 0.0},
+}
 
-def load_data():
-    """Load data from database into memory"""
-    logger.info("Loading data from database...")
-    try:
-        conn = sqlite3.connect(DATABASE_PATH, check_same_thread=False)
-        c = conn.cursor()
+DB_LOCK = threading.RLock()
+DB = {}
 
-        # Load subscriptions
-        c.execute('SELECT user_id, expiry FROM subscriptions')
-        for user_id, expiry in c.fetchall():
-            try:
-                user_subscriptions[user_id] = {'expiry': datetime.fromisoformat(expiry)}
-            except ValueError:
-                logger.warning(f"⚠️ Invalid expiry date format for user {user_id}: {expiry}. Skipping.")
 
-        # Load user files
-        c.execute('SELECT user_id, file_name, file_type FROM user_files')
-        for user_id, file_name, file_type in c.fetchall():
-            if user_id not in user_files:
-                user_files[user_id] = []
-            user_files[user_id].append((file_name, file_type))
+# ============================================================
+#                     DATABASE
+# ============================================================
+def _merge(target: dict, defaults: dict):
+    for k, v in defaults.items():
+        if k not in target:
+            target[k] = v
+        elif isinstance(v, dict) and isinstance(target.get(k), dict):
+            _merge(target[k], v)
 
-        # Load active users
-        c.execute('SELECT user_id FROM active_users')
-        active_users.update(user_id for (user_id,) in c.fetchall())
 
-        # Load admins
-        c.execute('SELECT user_id FROM admins')
-        admin_ids.update(user_id for (user_id,) in c.fetchall())
-
-        conn.close()
-        logger.info(f"Data loaded: {len(active_users)} users, {len(user_subscriptions)} subscriptions, {len(admin_ids)} admins.")
-    except Exception as e:
-        logger.error(f"❌ Error loading data: {e}", exc_info=True)
-
-# Initialize DB and Load Data at startup
-init_db()
-load_data()
-# --- End Database Setup ---
-
-# --- Malware Detection Functions ---
-# Replace the magic import and is_suspicious_file function
-
-def get_file_type(file_content):
-    """Determine file type using magic numbers and mimetypes"""
-    # Common file signatures
-    signatures = {
-        b'\x7fELF': 'application/x-executable',
-        b'MZ': 'application/x-dosexec',
-        b'\xfe\xed\xfa': 'application/x-mach-binary',
-        b'\xce\xfa\xed\xfe': 'application/x-mach-binary',
-        b'PK': 'application/zip',
-        b'Rar!': 'application/x-rar',
-    }
-    
-    for signature, mime_type in signatures.items():
-        if file_content.startswith(signature):
-            return mime_type
-    
-    # Fallback to extension-based detection or return unknown
-    return 'application/octet-stream'
-
-def is_suspicious_file(file_content, file_name):
-    """
-    Check if file contains malware signatures, encrypted content, or suspicious keywords.
-    Returns (is_suspicious, reason)
-    """
-    file_lower = file_name.lower()
-    
-    # Check file extensions first (same as before)
-    suspicious_extensions = ['.exe', '.dll', '.bat', '.cmd', '.scr', '.com', '.pif', '.application', '.gadget',
-                            '.msi', '.msp', '.com', '.scr', '.hta', '.cpl', '.msc', '.jar', '.bin', '.deb', '.rpm',
-                            '.apk', '.app', '.dmg', '.iso', '.img']
-    
-    if any(file_lower.endswith(ext) for ext in suspicious_extensions):
-        return True, f"Suspicious file extension: {file_name}"
-    
-    # Check for malware signatures in file content
-    for signature in MALWARE_SIGNATURES:
-        if file_content.startswith(signature):
-            return True, f"Malware signature detected: {signature}"
-    
-    # Check for encrypted file indicators
-    sample_size = min(len(file_content), 4096)
-    file_sample = file_content[:sample_size]
-    
-    for indicator in ENCRYPTED_FILE_INDICATORS:
-        if indicator in file_sample:
-            return True, f"Encrypted file indicator: {indicator.decode('utf-8', errors='ignore')}"
-    
-    # Check for suspicious keywords in first 8KB
-    sample_text = file_sample.decode('utf-8', errors='ignore').lower()
-    for keyword in SUSPICIOUS_KEYWORDS:
-        if keyword.decode('utf-8').lower() in sample_text:
-            return True, f"Suspicious keyword found: {keyword.decode('utf-8')}"
-    
-    # Check file type using our custom function instead of magic
-    try:
-        file_type = get_file_type(file_sample)
-        if file_type in ['application/x-dosexec', 'application/x-executable', 'application/x-mach-binary']:
-            return True, f"Executable file type detected: {file_type}"
-    except Exception as e:
-        logger.warning(f"Could not determine file type: {e}")
-    
-    return False, "File appears safe"
-
-def scan_file_for_malware(file_content, file_name, user_id):
-    """
-    Comprehensive malware scan for uploaded files.
-    Only owner can bypass these checks.
-    """
-    if user_id == OWNER_ID:
-        return True, "Owner bypassed security check"
-    
-    is_suspicious, reason = is_suspicious_file(file_content, file_name)
-    
-    if is_suspicious:
-        logger.warning(f"🚨 Malware detected in {file_name} from user {user_id}: {reason}")
-        return False, f"Security violation: {reason}"
-    
-    return True, "File passed security check"
-
-# --- Helper Functions ---
-def get_user_folder(user_id):
-    """Get or create user's folder for storing files"""
-    user_folder = os.path.join(UPLOAD_BOTS_DIR, str(user_id))
-    os.makedirs(user_folder, exist_ok=True)
-    return user_folder
-
-def get_user_file_limit(user_id):
-    """Get the file upload limit for a user"""
-    if user_id == OWNER_ID: return OWNER_LIMIT
-    if user_id in admin_ids: return ADMIN_LIMIT
-    if user_id in user_subscriptions and user_subscriptions[user_id]['expiry'] > datetime.now():
-        return SUBSCRIBED_USER_LIMIT
-    return FREE_USER_LIMIT
-
-def get_user_file_count(user_id):
-    """Get the number of files uploaded by a user"""
-    return len(user_files.get(user_id, []))
-
-def is_bot_running(script_owner_id, file_name):
-    """Check if a bot script is currently running for a specific user"""
-    script_key = f"{script_owner_id}_{file_name}"
-    script_info = bot_scripts.get(script_key)
-    if script_info and script_info.get('process'):
+def load_db():
+    global DB
+    if DATA_FILE.exists():
         try:
-            proc = psutil.Process(script_info['process'].pid)
-            is_running = proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE
-            if not is_running:
-                logger.warning(f"Process {script_info['process'].pid} for {script_key} found in memory but not running/zombie. Cleaning up.")
-                if 'log_file' in script_info and hasattr(script_info['log_file'], 'close') and not script_info['log_file'].closed:
-                    try:
-                        script_info['log_file'].close()
-                    except Exception as log_e:
-                        logger.error(f"Error closing log file during zombie cleanup {script_key}: {log_e}")
-                if script_key in bot_scripts:
-                    del bot_scripts[script_key]
-            return is_running
-        except psutil.NoSuchProcess:
-            logger.warning(f"Process for {script_key} not found (NoSuchProcess). Cleaning up.")
-            if 'log_file' in script_info and hasattr(script_info['log_file'], 'close') and not script_info['log_file'].closed:
-                try:
-                    script_info['log_file'].close()
-                except Exception as log_e:
-                    logger.error(f"Error closing log file during cleanup of non-existent process {script_key}: {log_e}")
-            if script_key in bot_scripts:
-                del bot_scripts[script_key]
-            return False
-        except Exception as e:
-            logger.error(f"Error checking process status for {script_key}: {e}", exc_info=True)
-            return False
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                DB = json.load(f)
+        except Exception:
+            DB = json.loads(json.dumps(DEFAULT_DB))
+    else:
+        DB = json.loads(json.dumps(DEFAULT_DB))
+    _merge(DB, DEFAULT_DB)
+    save_db()
+
+
+def save_db():
+    tmp = str(DATA_FILE) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(DB, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, DATA_FILE)
+
+
+def now_ts() -> float:
+    return time.time()
+
+
+def now_str() -> str:
+    return datetime.now(IST).strftime("%d %b %Y, %I:%M %p")
+
+
+def today_str() -> str:
+    return datetime.now(IST).strftime("%Y-%m-%d")
+
+
+# ============================================================
+#                     USER HELPERS
+# ============================================================
+def get_settings() -> dict:
+    return DB.setdefault("settings", dict(DEFAULT_SETTINGS))
+
+
+def is_admin(user_id) -> bool:
+    try:
+        return int(user_id) in [int(x) for x in DB.get("admins", [])]
+    except Exception:
+        return False
+
+
+def get_user(user_id) -> dict:
+    uid = str(user_id)
+    with DB_LOCK:
+        u = DB["users"].get(uid)
+        if u is None:
+            u = {
+                "name": "",
+                "username": "",
+                "balance": 0.0,
+                "banned": False,
+                "joined_at": now_ts(),
+                "spent": 0.0,
+                "ref_by": None,
+                "ref_count": 0,
+                "last_bonus": "",
+            }
+            DB["users"][uid] = u
+            save_db()
+        return u
+
+
+def touch_user(tg_user) -> dict:
+    u = get_user(tg_user.id)
+    name = (tg_user.first_name or "") + (" " + tg_user.last_name if tg_user.last_name else "")
+    changed = False
+    if name.strip() and u.get("name") != name.strip():
+        u["name"] = name.strip()
+        changed = True
+    un = tg_user.username or ""
+    if un and u.get("username") != un:
+        u["username"] = un
+        changed = True
+    if changed:
+        with DB_LOCK:
+            save_db()
+    return u
+
+
+def get_balance(user_id) -> float:
+    return float(get_user(user_id).get("balance", 0) or 0)
+
+
+def add_balance(user_id, amount: float):
+    with DB_LOCK:
+        u = get_user(user_id)
+        u["balance"] = round(float(u.get("balance", 0) or 0) + float(amount), 2)
+        save_db()
+    return u["balance"]
+
+
+def display_name(user_id) -> str:
+    u = get_user(user_id)
+    n = (u.get("name") or "").strip()
+    return n if n else f"User {user_id}"
+
+
+def status_label(user_id) -> str:
+    u = get_user(user_id)
+    if u.get("banned"):
+        return "🚫 Banned"
+    if float(u.get("spent", 0) or 0) >= 500:
+        return "👑 VIP"
+    return "✅ Verified"
+
+
+def money(v) -> str:
+    v = float(v or 0)
+    if v == int(v):
+        return f"₹{int(v)}"
+    return f"₹{v:.2f}"
+
+
+def usdt(v) -> str:
+    rate = float(get_settings().get("usdt_rate", 94) or 94)
+    return f"${(float(v or 0) / rate):.2f}"
+
+
+def order_id() -> str:
+    return "SRF" + "".join(random.choices(string.digits, k=8))
+
+
+def gen_acc_id() -> str:
+    return "A" + "".join(random.choices(string.ascii_uppercase + string.digits, k=7))
+
+
+def esc(t) -> str:
+    s = str(t if t is not None else "")
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+# ============================================================
+#                     UI HELPERS
+# ============================================================
+def btn(text, cb=None, url=None, style=None):
+    d = {"text": text}
+    if cb:
+        d["callback_data"] = cb
+    if url:
+        d["url"] = url
+    if style in ("success", "danger", "primary"):
+        d["style"] = style
+    return InlineKeyboardButton(**d)
+
+
+async def send_or_edit(update: Update, text: str, markup=None, force_new=False):
+    """Edit the current inline message if possible, else send new."""
+    q = update.callback_query if update else None
+    try:
+        if q and not force_new:
+            try:
+                await q.edit_message_text(
+                    text, reply_markup=markup, parse_mode=ParseMode.HTML,
+                    disable_web_page_preview=True,
+                )
+                return None
+            except Exception as e:
+                if "not modified" in str(e).lower():
+                    return None
+        msg = update.effective_message
+        return await msg.reply_text(
+            text, reply_markup=markup, parse_mode=ParseMode.HTML,
+            disable_web_page_preview=True,
+        )
+    except Exception:
+        traceback.print_exc()
+        return None
+
+
+def main_menu_kb(user_id=None) -> ReplyKeyboardMarkup:
+    rows = [
+        [KeyboardButton("🤖 Store"), KeyboardButton("💵 Add Funds")],
+        [KeyboardButton("👤 Profile"), KeyboardButton("📦 Orders History")],
+        [KeyboardButton("🔍 Order Status"), KeyboardButton("🎁 Redeem Code")],
+        [KeyboardButton("📢 Selling Logs")],
+        [KeyboardButton("🎧 Support")],
+        [KeyboardButton("📣 Updates")],
+    ]
+    if user_id and is_admin(user_id):
+        rows.append([KeyboardButton("🛡️ Admin Panel")])
+    return ReplyKeyboardMarkup(rows, resize_keyboard=True, is_persistent=True)
+
+
+def welcome_text(user_id) -> str:
+    u = get_user(user_id)
+    bal = float(u.get("balance", 0) or 0)
+    return (
+        f"💎 <b>{BRAND}</b> — Cheapest Store\n"
+        f"🚀 Welcome back, <b>{esc(display_name(user_id))}</b> •• 💎⚡\n"
+        f"<blockquote>"
+        f"💰 <b>Balance:</b> {money(bal)} (💎 {usdt(bal)}) ‼️\n"
+        f"🆔 <b>UID:</b> <code>{user_id}</code>\n"
+        f"👑 <b>Status:</b> {status_label(user_id)}"
+        f"</blockquote>\n"
+        f"{TAGLINE}"
+    )
+
+
+# ============================================================
+#                FORCE JOIN
+# ============================================================
+def force_join_channels() -> list:
+    return get_settings().get("force_channels") or []
+
+
+def force_join_kb() -> InlineKeyboardMarkup:
+    rows = []
+    for ch in force_join_channels():
+        rows.append([btn(f"📢 Join {ch.get('name') or ch.get('username')}", url=ch.get("link"))])
+    rows.append([btn("✅ Verify Joined", "verify_join", style="success")])
+    return InlineKeyboardMarkup(rows)
+
+
+async def check_channels(bot, user_id) -> list:
+    """Return list of channels the user has NOT joined. Fail-open on errors."""
+    missing = []
+    for ch in force_join_channels():
+        ident = ch.get("username") or ""
+        if not ident:
+            continue
+        if not ident.startswith("@"):
+            ident = "@" + ident
+        try:
+            m = await bot.get_chat_member(ident, user_id)
+            st = str(getattr(m, "status", "")).lower()
+            if st in ("left", "kicked"):
+                missing.append(ch)
+        except Exception:
+            # bot not admin / channel invalid -> fail open, don't block user
+            continue
+    return missing
+
+
+JOIN_CACHE = {}
+
+
+async def force_join_gate(update: Update, context) -> bool:
+    """True = user allowed to proceed."""
+    user = update.effective_user
+    if not user:
+        return True
+    if is_admin(user.id):
+        return True
+    cached = JOIN_CACHE.get(user.id)
+    if cached and (time.time() - cached[1]) < 120:
+        return cached[0]
+    missing = await check_channels(context.bot, user.id)
+    JOIN_CACHE[user.id] = (not missing, time.time())
+    if not missing:
+        return True
+    names = "\n".join(f"• {esc(c.get('name') or c.get('username'))}" for c in missing)
+    text = (
+        f"🔒 <b>Join Required</b>\n\n"
+        f"Bot use karne ke liye pehle ye channels join karo:\n\n{names}\n\n"
+        f"Join karne ke baad ✅ <b>Verify Joined</b> dabao."
+    )
+    if update.callback_query:
+        try:
+            await update.callback_query.answer("Pehle channels join karo!", show_alert=True)
+        except Exception:
+            pass
+    try:
+        await context.bot.send_message(
+            user.id, text, reply_markup=force_join_kb(), parse_mode=ParseMode.HTML
+        )
+    except Exception:
+        pass
     return False
 
-def kill_process_tree(process_info):
-    """Kill a process and all its children, ensuring log file is closed."""
-    pid = None
-    log_file_closed = False
-    script_key = process_info.get('script_key', 'N/A')
 
-    try:
-        if 'log_file' in process_info and hasattr(process_info['log_file'], 'close') and not process_info['log_file'].closed:
-            try:
-                process_info['log_file'].close()
-                log_file_closed = True
-                logger.info(f"Closed log file for {script_key} (PID: {process_info.get('process', {}).get('pid', 'N/A')})")
-            except Exception as log_e:
-                logger.error(f"Error closing log file during kill for {script_key}: {log_e}")
-
-        process = process_info.get('process')
-        if process and hasattr(process, 'pid'):
-            pid = process.pid
-            if pid:
-                try:
-                    parent = psutil.Process(pid)
-                    children = parent.children(recursive=True)
-                    logger.info(f"Attempting to kill process tree for {script_key} (PID: {pid}, Children: {[c.pid for c in children]})")
-
-                    for child in children:
-                        try:
-                            child.terminate()
-                            logger.info(f"Terminated child process {child.pid} for {script_key}")
-                        except psutil.NoSuchProcess:
-                            logger.warning(f"Child process {child.pid} for {script_key} already gone.")
-                        except Exception as e:
-                            logger.error(f"Error terminating child {child.pid} for {script_key}: {e}. Trying kill...")
-                            try:
-                                child.kill()
-                                logger.info(f"Killed child process {child.pid} for {script_key}")
-                            except Exception as e2:
-                                logger.error(f"Failed to kill child {child.pid} for {script_key}: {e2}")
-
-                    gone, alive = psutil.wait_procs(children, timeout=1)
-                    for p in alive:
-                        logger.warning(f"Child process {p.pid} for {script_key} still alive. Killing.")
-                        try:
-                            p.kill()
-                        except Exception as e:
-                            logger.error(f"Failed to kill child {p.pid} for {script_key} after wait: {e}")
-
-                    try:
-                        parent.terminate()
-                        logger.info(f"Terminated parent process {pid} for {script_key}")
-                        try:
-                            parent.wait(timeout=1)
-                        except psutil.TimeoutExpired:
-                            logger.warning(f"Parent process {pid} for {script_key} did not terminate. Killing.")
-                            parent.kill()
-                            logger.info(f"Killed parent process {pid} for {script_key}")
-                    except psutil.NoSuchProcess:
-                        logger.warning(f"Parent process {pid} for {script_key} already gone.")
-                    except Exception as e:
-                        logger.error(f"Error terminating parent {pid} for {script_key}: {e}. Trying kill...")
-                        try:
-                            parent.kill()
-                            logger.info(f"Killed parent process {pid} for {script_key}")
-                        except Exception as e2:
-                            logger.error(f"Failed to kill parent {pid} for {script_key}: {e2}")
-
-                except psutil.NoSuchProcess:
-                    logger.warning(f"Process {pid or 'N/A'} for {script_key} not found during kill. Already terminated?")
-            else:
-                logger.error(f"Process PID is None for {script_key}.")
-        elif log_file_closed:
-            logger.warning(f"Process object missing for {script_key}, but log file closed.")
-        else:
-            logger.error(f"Process object missing for {script_key}, and no log file. Cannot kill.")
-    except Exception as e:
-        logger.error(f"❌ Unexpected error killing process tree for PID {pid or 'N/A'} ({script_key}): {e}", exc_info=True)
-
-# --- Automatic Package Installation & Script Running ---
-
-def attempt_install_pip(module_name, message):
-    package_name = TELEGRAM_MODULES.get(module_name.lower(), module_name) 
-    if package_name is None: 
-        logger.info(f"Module '{module_name}' is core. Skipping pip install.")
-        return False 
-    try:
-        bot.reply_to(message, f"🐍 Module `{module_name}` not found. Installing `{package_name}`...", parse_mode='Markdown')
-        command = [sys.executable, '-m', 'pip', 'install', package_name]
-        logger.info(f"Running install: {' '.join(command)}")
-        result = subprocess.run(command, capture_output=True, text=True, check=False, encoding='utf-8', errors='ignore')
-        if result.returncode == 0:
-            logger.info(f"Installed {package_name}. Output:\n{result.stdout}")
-            bot.reply_to(message, f"✅ Package `{package_name}` (for `{module_name}`) installed.", parse_mode='Markdown')
-            return True
-        else:
-            error_msg = f"❌ Failed to install `{package_name}` for `{module_name}`.\nLog:\n```\n{result.stderr or result.stdout}\n```"
-            logger.error(error_msg)
-            if len(error_msg) > 4000: error_msg = error_msg[:4000] + "\n... (Log truncated)"
-            bot.reply_to(message, error_msg, parse_mode='Markdown')
-            return False
-    except Exception as e:
-        error_msg = f"❌ Error installing `{package_name}`: {str(e)}"
-        logger.error(error_msg, exc_info=True)
-        bot.reply_to(message, error_msg)
-        return False
-
-def attempt_install_npm(module_name, user_folder, message):
-    try:
-        bot.reply_to(message, f"🟠 Node package `{module_name}` not found. Installing locally...", parse_mode='Markdown')
-        command = ['npm', 'install', module_name]
-        logger.info(f"Running npm install: {' '.join(command)} in {user_folder}")
-        result = subprocess.run(command, capture_output=True, text=True, check=False, cwd=user_folder, encoding='utf-8', errors='ignore')
-        if result.returncode == 0:
-            logger.info(f"Installed {module_name}. Output:\n{result.stdout}")
-            bot.reply_to(message, f"✅ Node package `{module_name}` installed locally.", parse_mode='Markdown')
-            return True
-        else:
-            error_msg = f"❌ Failed to install Node package `{module_name}`.\nLog:\n```\n{result.stderr or result.stdout}\n```"
-            logger.error(error_msg)
-            if len(error_msg) > 4000: error_msg = error_msg[:4000] + "\n... (Log truncated)"
-            bot.reply_to(message, error_msg, parse_mode='Markdown')
-            return False
-    except FileNotFoundError:
-         error_msg = "❌ Error: 'npm' not found. Ensure Node.js/npm are installed and in PATH."
-         logger.error(error_msg)
-         bot.reply_to(message, error_msg)
-         return False
-    except Exception as e:
-        error_msg = f"❌ Error installing Node package `{module_name}`: {str(e)}"
-        logger.error(error_msg, exc_info=True)
-        bot.reply_to(message, error_msg)
-        return False
-
-def run_script(script_path, script_owner_id, user_folder, file_name, message_obj_for_reply, attempt=1):
-    """Run Python script. script_owner_id is used for the script_key. message_obj_for_reply is for sending feedback."""
-    max_attempts = 2 
-    if attempt > max_attempts:
-        bot.reply_to(message_obj_for_reply, f"❌ Failed to run '{file_name}' after {max_attempts} attempts. Check logs.")
+# ============================================================
+#                LOGGING TO CHANNEL
+# ============================================================
+async def log_to_channel(bot, title: str, lines: list):
+    if not LOG_CHANNEL_ID:
         return
-
-    script_key = f"{script_owner_id}_{file_name}"
-    logger.info(f"Attempt {attempt} to run Python script: {script_path} (Key: {script_key}) for user {script_owner_id}")
-
+    body = "\n".join(lines)
+    text = f"{title}\n\n{body}\n\n🕒 {now_str()}\n{BOT_FOOTER}"
     try:
-        if not os.path.exists(script_path):
-             bot.reply_to(message_obj_for_reply, f"❌ Error: Script '{file_name}' not found at '{script_path}'!")
-             logger.error(f"Script not found: {script_path} for user {script_owner_id}")
-             if script_owner_id in user_files:
-                 user_files[script_owner_id] = [
-    f for f in user_files.get(script_owner_id, [])
-    if f[0
+        await bot.send_message(
+            LOG_CHANNEL_ID, text, parse_mode=ParseMode.HTML, disable_web_page_preview=True
+        )
+    except Exception as e:
+        print(f"[LOG] failed: {e}")
+
+
+BOT_FOOTER = f"💎 {BRAND} | {OWNER_USERNAME}"
+
+
+# ============================================================
+#              OTP ENGINE  (Telethon)
+# ============================================================
+_otp_import_err = None
+try:
+    from telethon import TelegramClient as OTPClient
+    from telethon.sessions import StringSession
+    from telethon.errors import (
+        SessionPasswordNeededError,
+        PhoneCodeInvalidError,
+        PhoneCodeExpiredError,
+        FloodWaitError,
+        PasswordHashInvalidError,
+    )
+except Exception as e:  # pragma: no cover
+    _otp_import_err = e
+    OTPClient = None
+    StringSession = None
+    SessionPasswordNeededError = PhoneCodeInvalidError = PhoneCodeExpiredError = Exception
+    FloodWaitError = PasswordHashInvalidError = Exception
+
+OTP_CLIENTS = {}
+OTP_LOCK = asyncio.Lock()
+
+
+def normalize_phone(raw: str) -> str:
+    p = re.sub(r"[^\d+]", "", (raw or "").strip())
+    if not p.startswith("+"):
+        p = "+" + p.lstrip("+")
+    return p
+
+
+_DIGIT_MAP = {}
+for _rng in (
+    (0x0660, 0x0669),  # Arabic-Indic
+    (0x06F0, 0x06F9),  # Eastern Arabic-Indic
+    (0x0966, 0x096F),  # Devanagari
+    (0x09E6, 0x09EF),  # Bengali
+    (0x0A66, 0x0A6F),  # Gurmukhi
+    (0x0AE6, 0x0AEF),  # Gujarati
+    (0x0BE6, 0x0BEF),  # Tamil
+    (0x0C66, 0x0C6F),  # Telugu
+    (0x0CE6, 0x0CEF),  # Kannada
+    (0x0D66, 0x0D6F),  # Malayalam
+    (0xFF10, 0xFF19),  # Fullwidth
+):
+    for _i in range(10):
+        _DIGIT_MAP[_rng[0] + _i] = str(_i)
+
+
+def extract_otp_code(raw: str) -> str:
+    """Pull the real login code out of whatever the admin typed.
+
+    Handles: plain "12345", "123 45", "Login code: 12345. Do not give…",
+    fullwidth / Arabic-Indic / Indic digits, Telegram's 5-digit format and
+    older 6-digit codes. Returns "" when there is nothing usable, so we never
+    call SignInRequest with an empty code (PhoneCodeEmptyError).
+    """
+    txt = (raw or "")
+    txt = "".join(_DIGIT_MAP.get(ord(ch), ch) for ch in txt)
+    for _ch in ("\u200b", "\u200c", "\u200d", "\u200e", "\u200f",
+                "\u2066", "\u2067", "\u2068", "\u2069", "\ufeff"):
+        txt = txt.replace(_ch, "")
+    txt = txt.strip()
+    if not txt:
+        return ""
+    runs = re.findall(r"\d+", txt)
+    if not runs:
+        return ""
+    # code typed with spaces / dashes: "1 2 3 4 5" or "12-34-5"
+    if re.fullmatch(r"[\d\s\-_.·]+", txt):
+        joined = "".join(runs)
+        if 4 <= len(joined) <= 8:
+            return joined
+    # a run that already looks like a Telegram code (5 digits, older 6)
+    for _size in (5, 6, 4, 7, 8):
+        for _r in runs:
+            if len(_r) == _size:
+                return _r
+    # "login code: 12345" with words between
+    _m = re.search(r"code\D{0,8}(\d[\d\s\-]{2,10}\d)", txt.lower())
+    if _m:
+        _j = re.sub(r"\D", "", _m.group(1))
+        if 4 <= len(_j) <= 8:
+            return _j
+    joined = "".join(runs)
+    if 4 <= len(joined) <= 8:
+        return joined
+    return max(runs, key=len)[:8]
+
+
+def session_path(phone: str) -> str:
+    safe = phone.replace("+", "").replace(" ", "")
+    return str(SESSIONS_DIR / f"{safe}.session")
+
+
+async def otp_send_code(phone: str):
+    """Send login code. Returns (ok, message)."""
+    if _otp_import_err or OTPClient is None:
+        return False, "OTP engine available nahi hai (telethon missing)."
+    phone = normalize_phone(phone)
+    try:
+        old = OTP_CLIENTS.pop(phone, None)
+        if old:
+            try:
+                await old.disconnect()
+            except Exception:
+                pass
+        client = OTPClient(session_path(phone), OTP_API_ID, OTP_API_HASH)
+        await client.connect()
+        if await client.is_user_authorized():
+            me = await client.get_me()
+            OTP_CLIENTS[phone] = client
+            return True, f"ALREADY_AUTHORIZED|{getattr(me, 'id', '')}"
+        sent = await client.send_code_request(phone)
+        OTP_CLIENTS[phone] = client
+        client._srf_hash = sent.phone_code_hash
+        return True, sent.phone_code_hash
+    except FloodWaitError as e:
+        return False, f"Flood wait: {getattr(e, 'seconds', 60)}s. Thodi der baad try karo."
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
+
+
+async def otp_submit_code(phone: str, code: str):
+    """Returns (ok, 'OK' | 'NEED_PASSWORD' | 'NEED_CODE' | 'NO_CLIENT' | error)."""
+    phone = normalize_phone(phone)
+    code = extract_otp_code(code)
+    if not code:
+        # never reach SignInRequest with an empty code (PhoneCodeEmptyError)
+        return False, "NEED_CODE"
+    client = OTP_CLIENTS.get(phone)
+    if client is None:
+        return False, "NO_CLIENT"
+    try:
+        h = getattr(client, "_srf_hash", None)
+        if h:
+            await client.sign_in(phone=phone, code=code, phone_code_hash=h)
+        else:
+            await client.sign_in(phone=phone, code=code)
+        return True, "OK"
+    except SessionPasswordNeededError:
+        return True, "NEED_PASSWORD"
+    except PhoneCodeInvalidError:
+        return False, "❌ Galat code. Dobara bhejo."
+    except PhoneCodeExpiredError:
+        return False, "EXPIRED"
+    except FloodWaitError as e:
+        return False, f"⏳ Flood wait {getattr(e, 'seconds', 60)}s. Thodi der baad try karo."
+    except Exception as e:
+        msg = f"{type(e).__name__}: {e}"
+        if "PhoneCodeEmpty" in msg or "PHONE_CODE_EMPTY" in msg.upper():
+            return False, "NEED_CODE"
+        if "password" in msg.lower():
+            return True, "NEED_PASSWORD"
+        return False, msg
+
+
+async def otp_submit_password(phone: str, password: str):
+    phone = normalize_phone(phone)
+    client = OTP_CLIENTS.get(phone)
+    if client is None:
+        return False, "Session expire ho gaya."
+    try:
+        await client.sign_in(password=password)
+        return True, "OK"
+    except PasswordHashInvalidError:
+        return False, "❌ Galat 2FA password. Dobara bhejo."
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
+
+
+async def otp_finalize(phone: str):
+    phone = normalize_phone(phone)
+    client = OTP_CLIENTS.get(phone)
+    if client is None:
+        return None
+    try:
+        if not await client.is_user_authorized():
+            return None
+        return StringSession.save(client.session)
+    except Exception:
+        return None
+    finally:
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+        OTP_CLIENTS.pop(phone, None)
+
+
+async def otp_check_spam(session_str: str):
+    """Ask @SpamBot for the account status. Returns (verdict, detail)."""
+    if _otp_import_err or OTPClient is None or not session_str:
+        return "unknown", "OTP engine available nahi"
+    client = None
+    try:
+        client = OTPClient(StringSession(session_str), OTP_API_ID, OTP_API_HASH)
+        await client.connect()
+        if not await client.is_user_authorized():
+            return "unknown", "session invalid"
+        try:
+            await client.send_message("SpamBot", "/start")
+        except Exception as e:
+            return "unknown", f"SpamBot msg fail: {e}"
+        await asyncio.sleep(4)
+        msgs = await client.get_messages("SpamBot", limit=6)
+        txt = ""
+        for m in msgs:
+            if getattr(m, "out", False):
+                continue
+            if getattr(m, "message", ""):
+                txt += "\n" + m.message
+        low = txt.lower()
+        if "no limits" in low or "good news" in low or "free as a bird" in low:
+            return "clean", txt.strip()[:700]
+        if "limited" in low or "spam" in low:
+            return "spam", txt.strip()[:700]
+        return "unknown", (txt.strip()[:700] or "SpamBot ne jawab nahi diya")
+    except Exception as e:
+        return "unknown", f"{type(e).__name__}: {e}"
+    finally:
+        if client:
+            try:
+                await client.disconnect()
+      
