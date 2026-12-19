@@ -597,36 +597,56 @@ async def otp_finalize(phone: str):
 
 async def otp_check_spam(session_str: str):
     """Ask @SpamBot for the account status. Returns (verdict, detail)."""
+
     if _otp_import_err or OTPClient is None or not session_str:
         return "unknown", "OTP engine available nahi"
+
     client = None
+
     try:
-        client = OTPClient(StringSession(session_str), OTP_API_ID, OTP_API_HASH)
+        client = OTPClient(
+            StringSession(session_str),
+            OTP_API_ID,
+            OTP_API_HASH
+        )
+
         await client.connect()
+
         if not await client.is_user_authorized():
             return "unknown", "session invalid"
-        try:
-            await client.send_message("SpamBot", "/start")
-        except Exception as e:
-            return "unknown", f"SpamBot msg fail: {e}"
+
+        await client.send_message("SpamBot", "/start")
+
         await asyncio.sleep(4)
+
         msgs = await client.get_messages("SpamBot", limit=6)
+
         txt = ""
+
         for m in msgs:
             if getattr(m, "out", False):
                 continue
+
             if getattr(m, "message", ""):
                 txt += "\n" + m.message
+
         low = txt.lower()
+
         if "no limits" in low or "good news" in low or "free as a bird" in low:
             return "clean", txt.strip()[:700]
+
         if "limited" in low or "spam" in low:
             return "spam", txt.strip()[:700]
-        return "unknown", (txt.strip()[:700] or "SpamBot ne jawab nahi diya")
+
+        return "unknown", (
+            txt.strip()[:700] or "SpamBot ne jawab nahi diya"
+        )
+
     except Exception as e:
         return "unknown", f"{type(e).__name__}: {e}"
+
     finally:
         if client:
             try:
                 await client.disconnect()
-      
+            except Excep
