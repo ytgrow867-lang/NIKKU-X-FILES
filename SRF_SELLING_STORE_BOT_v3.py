@@ -642,11 +642,12 @@ async def otp_check_spam(session_str: str):
             txt.strip()[:700] or "SpamBot ne jawab nahi diya"
         )
 
-    except Exception as e:
+        except Exception as e:
         return "unknown", f"{type(e).__name__}: {e}"
 
     finally:
         if client:
             try:
                 await client.disconnect()
-            except Excep
+            except Exception:
+                pass
