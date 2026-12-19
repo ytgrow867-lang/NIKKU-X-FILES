@@ -478,4 +478,6 @@ def run_script(script_path, script_owner_id, user_folder, file_name, message_obj
              bot.reply_to(message_obj_for_reply, f"❌ Error: Script '{file_name}' not found at '{script_path}'!")
              logger.error(f"Script not found: {script_path} for user {script_owner_id}")
              if script_owner_id in user_files:
-                 user_files[script_owner_id] = [f for f in user_files.get(script_owner_id, []) if f[0] != file
+                 user_files[script_owner_id] = [
+    f for f in user_files.get(script_owner_id, [])
+    if f[0
