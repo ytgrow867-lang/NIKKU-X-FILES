@@ -47,17 +47,17 @@ ADMIN_IDS = [9238475810, 9238475810]
 OWNER_USERNAME = "@Ruz_X_NIKKU"
 OWNER_LINK = "https://t.me/Ruz_X_NIKKU"
 
-BRAND = "𝐒𝐑𝐅 𝐒𝐄𝐋𝐋𝐈𝐍𝐆"
-BRAND_PLAIN = "SRF SELLING"
+BRAND = "𝐑𝐔𝐙 𝐗 𝐒𝐄𝐋𝐋𝐈𝐍𝐆"
+BRAND_PLAIN = "𝐑𝐔𝐙 𝐗 𝐒𝐄𝐋𝐋𝐈𝐍𝐆"
 TAGLINE = "⚡ Fast, reliable, automated purchases."
 
 LOG_CHANNEL_ID = int(os.environ.get("LOG_CHANNEL_ID", "-1005728556028"))
-UPDATE_CHANNEL_URL = os.environ.get("UPDATE_CHANNEL_URL", "https://t.me/workingwithpremeuim")
+UPDATE_CHANNEL_URL = os.environ.get("UPDATE_CHANNEL_URL", "https://t.me/Cheap_api")
 
 # Force join channels (username without @)
 FORCE_CHANNELS = [
-    {"name": "SRF VOUCES", "username": "SRFVOUCES", "link": "https://t.me/Cheap_api"},
-    {"name": "Ladke Mao", "username": "ladkemeao", "link": "https://t.me/CHEAP_API_PAYOUT"},
+    {"name": "CHEAP API ", "username": "Cheap_api", "link": "https://t.me/Cheap_api"},
+    {"name": "CHEAP API PAYOUT", "username": "CHEAP_API_PAYOUT", "link": "https://t.me/CHEAP_API_PAYOUT"},
 ]
 
 # OTP (Telethon) — sessions banane wale API se match hona chahiye
@@ -286,7 +286,7 @@ async def send_or_edit(update: Update, text: str, markup=None, force_new=False):
 
 def main_menu_kb(user_id=None) -> ReplyKeyboardMarkup:
     rows = [
-        [KeyboardButton("🤖 Store"), KeyboardButton("💵 Add Funds")],
+        [KeyboardButton("?? Store"), KeyboardButton("💵 Add Funds")],
         [KeyboardButton("👤 Profile"), KeyboardButton("📦 Orders History")],
         [KeyboardButton("🔍 Order Status"), KeyboardButton("🎁 Redeem Code")],
         [KeyboardButton("📢 Selling Logs")],
@@ -649,5 +649,4 @@ async def otp_check_spam(session_str: str):
         if client:
             try:
                 await client.disconnect()
-            except Exception:
-                pass
+    
