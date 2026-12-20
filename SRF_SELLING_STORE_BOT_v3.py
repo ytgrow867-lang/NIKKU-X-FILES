@@ -646,8 +646,8 @@ async def otp_check_spam(session_str: str):
         return "unknown", f"{type(e).__name__}: {e}"
 
     finally:
-        if client:
-            try:
-                await client.disconnect()
-            except Exception as e:
-    print(f"Error: {e}")
+    if client:
+        try:
+            await client.disconnect()
+        except Exception as e:
+            print(f"Error: {e}")
