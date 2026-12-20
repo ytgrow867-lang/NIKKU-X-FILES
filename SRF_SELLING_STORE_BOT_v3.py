@@ -649,4 +649,5 @@ async def otp_check_spam(session_str: str):
         if client:
             try:
                 await client.disconnect()
-            except Excep
+            except Exception as e:
+    print(f"Error: {e}")
