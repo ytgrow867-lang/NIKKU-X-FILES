@@ -1,4 +1,6 @@
 pyTelegramBotAPI
+python-telegram-bot==22.5
 httpx>=0.27,<1.0
+flask
 python-dotenv
-Flask
+psutil
