@@ -11,9 +11,9 @@ from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 
 TOKEN = str(config.BOT_TOKEN).strip()
-OWNER_ID = int(config.ADMIN_ID)
+OWNER_ID = int(config.9260949324)
 DB = getattr(config, 'DB_PATH', 'arslan_tools.db')
-OWNER_USERNAME = getattr(config, 'OWNER_USERNAME', '').strip().lstrip('@')
+OWNER_USERNAME = getattr(config, '@H4XLEON', '').strip().lstrip('@')
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 log = logging.getLogger('arslan-tools')
 
