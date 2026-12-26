@@ -10,7 +10,8 @@ from telegram import Update, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboard
 from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 
-BOT_TOKEN = os.getenv("9225698592:AAGYbSgVyn9W73UaDx7019let0Fw8Up--3w", "").strip()
+import os
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = int(9260949324)
 DB = getattr(config, 'DB_PATH', 'arslan_tools.db')
 OWNER_USERNAME = getattr(config, '@H4XLEON', '').strip().lstrip('@')
