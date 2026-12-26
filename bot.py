@@ -2,19 +2,24 @@
 Requires the existing config.py (BOT_TOKEN, ADMIN_ID, optional DB_PATH, OWNER_USERNAME).
 Compatible with python-telegram-bot 21.x/22.x. Existing categories/tools/users data is preserved.
 """
-import logging, sqlite3, secrets, string, time
+import logging, sqlite3, secrets, string, time, os
 from html import escape
 from urllib.parse import urlparse
-import config
+
+try:
+    import config
+except ImportError:
+    # Environment variables can be used when no config.py file is present.
+    class config:
+        pass
 from telegram import Update, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 
-import os
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-OWNER_ID = int(9260949324)
-DB = getattr(config, 'DB_PATH', 'arslan_tools.db')
-OWNER_USERNAME = getattr(config, '@H4XLEON', '').strip().lstrip('@')
+BOT_TOKEN = (os.getenv("BOT_TOKEN", "").strip() or str(getattr(config, "BOT_TOKEN", "")).strip())
+OWNER_ID = int(os.getenv("ADMIN_ID", str(getattr(config, "ADMIN_ID", 9260949324))).strip())
+DB = os.getenv("DB_PATH", getattr(config, 'DB_PATH', 'arslan_tools.db'))
+OWNER_USERNAME = os.getenv("OWNER_USERNAME", str(getattr(config, 'OWNER_USERNAME', ''))).strip().lstrip('@')
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 log = logging.getLogger('arslan-tools')
 
@@ -404,9 +409,12 @@ async def error_handler(update,context):
     log.exception('Unhandled error',exc_info=context.error)
 
 async def main():
-    if not TOKEN or OWNER_ID<=0: raise RuntimeError('Set BOT_TOKEN and numeric ADMIN_ID in config.py')
+    if not BOT_TOKEN:
+        raise RuntimeError('BOT_TOKEN missing: set BOT_TOKEN in hosting Environment Variables or config.py')
+    if OWNER_ID <= 0:
+        raise RuntimeError('ADMIN_ID must be a positive numeric Telegram user ID')
     init_db()
-    app=Application.builder().token(TOKEN).build()
+    app=Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler('start',start))
     app.add_handler(CommandHandler('admin',admin_cmd))
     app.add_handler(CommandHandler('myid',myid))
